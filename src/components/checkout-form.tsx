@@ -12,6 +12,13 @@ import { formatPrice, getProduct, type GarmentType } from "@/lib/products";
 
 export const LAST_ORDER_KEY = "mw.lastOrder";
 
+const DETAIL_FIELDS = ["neighborhood", "street", "house"] as const;
+type DetailField = (typeof DETAIL_FIELDS)[number];
+
+function isDetailField(field: string): field is DetailField {
+  return (DETAIL_FIELDS as readonly string[]).includes(field);
+}
+
 type Rate = { home: number; desk: number };
 
 export function CheckoutForm({
@@ -31,7 +38,9 @@ export function CheckoutForm({
   const [phone, setPhone] = useState("");
   const [wilayaCode, setWilayaCode] = useState(0);
   const [commune, setCommune] = useState("");
-  const [address, setAddress] = useState("");
+  const [neighborhood, setNeighborhood] = useState("");
+  const [street, setStreet] = useState("");
+  const [house, setHouse] = useState("");
   const [delivery, setDelivery] = useState<DeliveryMode>("home");
   const [notes, setNotes] = useState("");
   const [sending, setSending] = useState(false);
@@ -84,6 +93,10 @@ export function CheckoutForm({
   );
   const total = subtotal + fee;
   const selectedWilaya = wilayaCode ? wilayas.find((item) => item.code === wilayaCode) : undefined;
+  const address = [neighborhood, street, house]
+    .map((part) => part.trim())
+    .filter(Boolean)
+    .join(", ");
 
   if (!ready) {
     return <div className="py-24 text-sm text-ink-soft">…</div>;
@@ -103,6 +116,27 @@ export function CheckoutForm({
   const bad = (field: string) => invalid.includes(field);
   const ring = (field: string) => (bad(field) ? "border-red-600" : "border-line");
 
+  const chooseDelivery = (mode: DeliveryMode) => {
+    setDelivery(mode);
+    setInvalid((current) => current.filter((field) => !isDetailField(field)));
+    setFatal((current) => (current === t.errorFields ? null : current));
+  };
+
+  const markInvalid =
+    (field: DetailField) =>
+    (event: FormEvent<HTMLInputElement>) => {
+      // Keep the Arabic inline message instead of the browser's native tooltip.
+      event.preventDefault();
+      setInvalid((current) =>
+        current.includes(field) ? current : [...current, field],
+      );
+    };
+
+  const clearDetailError = (field: DetailField) => {
+    setInvalid((current) => current.filter((item) => item !== field));
+    setFatal((current) => (current === t.errorFields ? null : current));
+  };
+
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     if (sending) return;
@@ -112,7 +146,11 @@ export function CheckoutForm({
     if (phone.replace(/\D/g, "").length < 9) problems.push("phone");
     if (!wilayaCode) problems.push("wilaya");
     if (commune.trim().length < 2) problems.push("commune");
-    if (address.trim().length < 5) problems.push("address");
+    if (delivery === "home") {
+      if (!neighborhood.trim()) problems.push("neighborhood");
+      if (!street.trim()) problems.push("street");
+      if (!house.trim()) problems.push("house");
+    }
     setInvalid(problems);
     setFatal(null);
     if (problems.length) return;
@@ -133,7 +171,20 @@ export function CheckoutForm({
         },
         body: JSON.stringify({
           locale,
-          customer: { name, phone, wilayaCode, commune, address, delivery, notes },
+          customer: {
+            name,
+            phone,
+            wilayaCode,
+            commune,
+            address,
+            addressDetails: {
+              neighborhood: neighborhood.trim(),
+              street: street.trim(),
+              house: house.trim(),
+            },
+            delivery,
+            notes,
+          },
           items: lines.map((line) => ({
             slug: line.slug,
             colorHex: line.colorHex,
@@ -251,17 +302,68 @@ export function CheckoutForm({
               />
             </Field>
           </div>
-          <div className="mt-4">
-            <Field label={t.address} htmlFor="address">
-              <textarea
-                id="address"
-                name="address"
-                value={address}
-                onChange={(event) => setAddress(event.target.value)}
-                placeholder={t.addressPlaceholder}
-                rows={2}
-                required
-                className={`w-full resize-none border bg-paper px-3 py-2.5 text-sm outline-none focus:border-ink ${ring("address")}`}
+          <div className="mt-4 grid gap-4 sm:grid-cols-3">
+            <Field
+              label={t.neighborhood}
+              htmlFor="neighborhood"
+              required={delivery === "home"}
+              error={bad("neighborhood") ? t.errorNeighborhood : undefined}
+            >
+              <input
+                id="neighborhood"
+                name="neighborhood"
+                value={neighborhood}
+                onChange={(event) => {
+                  setNeighborhood(event.target.value);
+                  clearDetailError("neighborhood");
+                }}
+                onInvalid={markInvalid("neighborhood")}
+                placeholder={t.neighborhoodPlaceholder}
+                required={delivery === "home"}
+                aria-required={delivery === "home"}
+                className={`w-full border bg-paper px-3 py-2.5 text-sm outline-none focus:border-ink ${ring("neighborhood")}`}
+              />
+            </Field>
+            <Field
+              label={t.street}
+              htmlFor="street"
+              required={delivery === "home"}
+              error={bad("street") ? t.errorStreet : undefined}
+            >
+              <input
+                id="street"
+                name="street"
+                value={street}
+                onChange={(event) => {
+                  setStreet(event.target.value);
+                  clearDetailError("street");
+                }}
+                onInvalid={markInvalid("street")}
+                placeholder={t.streetPlaceholder}
+                required={delivery === "home"}
+                aria-required={delivery === "home"}
+                className={`w-full border bg-paper px-3 py-2.5 text-sm outline-none focus:border-ink ${ring("street")}`}
+              />
+            </Field>
+            <Field
+              label={t.house}
+              htmlFor="house"
+              required={delivery === "home"}
+              error={bad("house") ? t.errorHouse : undefined}
+            >
+              <input
+                id="house"
+                name="house"
+                value={house}
+                onChange={(event) => {
+                  setHouse(event.target.value);
+                  clearDetailError("house");
+                }}
+                onInvalid={markInvalid("house")}
+                placeholder={t.housePlaceholder}
+                required={delivery === "home"}
+                aria-required={delivery === "home"}
+                className={`w-full border bg-paper px-3 py-2.5 text-sm outline-none focus:border-ink ${ring("house")}`}
               />
             </Field>
           </div>
@@ -288,7 +390,7 @@ export function CheckoutForm({
                     name="delivery"
                     value={mode}
                     checked={active}
-                    onChange={() => setDelivery(mode)}
+                    onChange={() => chooseDelivery(mode)}
                     className="mt-0.5 accent-ink"
                   />
                   <span className="flex-1">
@@ -420,17 +522,27 @@ function Field({
   label,
   htmlFor,
   children,
+  required = false,
+  error,
 }: {
   label: string;
   htmlFor: string;
   children: ReactNode;
+  required?: boolean;
+  error?: string;
 }) {
   return (
     <div>
       <label htmlFor={htmlFor} className="mb-1.5 block text-[10px] uppercase tracking-[0.15em] text-ink-soft">
         {label}
+        {required && <span className="text-red-600"> *</span>}
       </label>
       {children}
+      {error && (
+        <p role="alert" className="mt-1.5 text-[10px] text-red-600">
+          {error}
+        </p>
+      )}
     </div>
   );
 }

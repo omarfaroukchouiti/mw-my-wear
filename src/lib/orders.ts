@@ -75,6 +75,12 @@ export type StoredOrder = {
   statusHistory?: StatusChange[];
 };
 
+export type AddressDetails = {
+  neighborhood?: string;
+  street?: string;
+  house?: string;
+};
+
 export type OrderInput = {
   locale: Locale;
   customer: {
@@ -83,6 +89,7 @@ export type OrderInput = {
     wilayaCode: number;
     commune: string;
     address: string;
+    addressDetails?: AddressDetails;
     delivery: DeliveryMode;
     notes?: string;
   };
@@ -188,10 +195,27 @@ export function validateOrder(
   const commune = cleanText(customer.commune, 60);
   if (commune.length < 2) fields.push("commune");
 
-  const address = cleanText(customer.address, 200);
-  if (address.length < 5) fields.push("address");
-
   const delivery: DeliveryMode = customer.delivery === "desk" ? "desk" : "home";
+  const needsDetailedAddress = delivery === "home";
+
+  const details = customer.addressDetails;
+  let address: string;
+  if (details && typeof details === "object") {
+    const neighborhood = cleanText(details.neighborhood, 60);
+    const street = cleanText(details.street, 60);
+    const house = cleanText(details.house, 60);
+    address = [neighborhood, street, house].filter(Boolean).join(", ").slice(0, 200);
+    if (needsDetailedAddress) {
+      if (!neighborhood) fields.push("neighborhood");
+      if (!street) fields.push("street");
+      if (!house) fields.push("house");
+    }
+  } else {
+    // Legacy clients send one composed address string.
+    address = cleanText(customer.address, 200);
+    if (needsDetailedAddress && address.length < 5) fields.push("address");
+  }
+
   const notes = cleanText(customer.notes, 500);
 
   /* items ---------------------------------------------------------- */
